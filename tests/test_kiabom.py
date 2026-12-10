@@ -352,6 +352,34 @@ def test_class_currencyconverter():
 
     assert round(price, 2) == 1.16
 
+def test_currency_rates_unreachable(tmp_path):
+    down = requests.exceptions.ConnectionError()
+    rates_file = tmp_path / "usd_currency_rates.json"
+
+    with patch("src.kiabom.CACHE_PATH", tmp_path):
+        # No cached rates, so the fallback is requested and not cached
+        with patch("src.kiabom.requests.get") as m:
+            fallback = m.return_value
+            fallback.json.return_value = {"rates": {"USD": 1, "GBP": 0.75}}
+            m.side_effect = [down, fallback]
+            currency_obj = CurrencyConverter("GBP")
+        assert m.call_args.args[0] == CURRENCY_RATES_FALLBACK_URL
+        assert currency_obj.convert("USD", 2.00, "GBP") == 1.5
+        assert not rates_file.exists()
+
+        # The fallback doesn't have the requested currency
+        with patch("src.kiabom.requests.get") as m:
+            m.side_effect = [down, fallback]
+            with pytest.raises(requests.exceptions.ConnectionError):
+                CurrencyConverter("TWD")
+
+        # Expired cached rates are kept, without requesting the fallback
+        rates_file.write_text('{"time_next_update_unix": 1, "rates": {"USD": 1, "GBP": 0.5}}')
+        with patch("src.kiabom.requests.get", side_effect=down) as m:
+            currency_obj = CurrencyConverter("GBP")
+        assert m.call_count == 1
+        assert currency_obj.convert("USD", 2.00, "GBP") == 1.0
+
 def test_write_to_file():
     kicad_netlist_reader.comp.__eq__ = get_equ(["Value","Footprint","MPN","DNP","Rating"])
 

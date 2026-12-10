@@ -73,6 +73,10 @@ else:
 EPOCH_TIME = int(time.time())
 QUIET = False
 CACHE_PATH = DIR_PATH / "kiabom_cache"
+CURRENCY_RATES_URL = "https://open.er-api.com/v6/latest/USD"
+# Same response format with ECB rates for about 30 currencies. Only used when there
+# are no cached rates and the URL above can't be reached
+CURRENCY_RATES_FALLBACK_URL = "https://allratestoday.com/api/open/latest/USD"
 CACHE_DEFAULT_TTL = 60 * 60 * 24
 PRICE_DEFAULT = 0
 
@@ -922,29 +926,48 @@ class CurrencyConverter:
 
         if use_cache:
             filename = CACHE_PATH / "usd_currency_rates.json"
+            self.response_usd = {}
             try:
                 with open(filename, "r") as f:
                     self.response_usd = json.load(f)
             except FileNotFoundError:
-                self.response_usd = requests.get(
-                    "https://open.er-api.com/v6/latest/USD", timeout=2
-                ).json()
-                with open(filename, "w") as f:
-                    json.dump(self.response_usd, f)
+                pass
+
+            if self.response_usd.get("time_next_update_unix", 0) < EPOCH_TIME:
+                try:
+                    self.response_usd = self.request_rates(CURRENCY_RATES_URL)
+                    with open(filename, "w") as f:
+                        json.dump(self.response_usd, f)
+                    if not QUIET:
+                        print("Updated retrieved currency rates.")
+                except requests.exceptions.RequestException as e:
+                    if not self.response_usd:
+                        # Not written to the cache since it has fewer currencies
+                        self.response_usd = self.request_rates(
+                            CURRENCY_RATES_FALLBACK_URL
+                        )
+                        if currency_code not in self.response_usd["rates"]:
+                            raise
+                    print(
+                        f"{colorama.Fore.LIGHTYELLOW_EX}WARNING:{colorama.Style.RESET_ALL} Unable to update currency rates ({type(e).__name__}). Using rates from {self.response_usd.get('time_last_update_utc', 'an earlier run')}.",
+                        flush=True,
+                    )
 
             if not QUIET:
                 print("Retrieved currency rates.")
 
-            if self.response_usd.get("time_next_update_unix", 0) < EPOCH_TIME:
-                self.response_usd = requests.get(
-                    "https://open.er-api.com/v6/latest/USD"
-                ).json()
-                with open(filename, "w") as f:
-                    json.dump(self.response_usd, f)
-                if not QUIET:
-                    print("Updated retrieved currency rates.")
-
             self.currency_rates = self.response_usd["rates"]
+
+    @staticmethod
+    def request_rates(url: str) -> dict:
+        """Request the USD based currency rates
+
+        :param url: URL of the currency rates API
+        :return: JSON response with the currency rates
+        """
+        response = requests.get(url, timeout=5)
+        response.raise_for_status()
+        return response.json()
 
     def convert(self, from_currency: str, price: float, to_currency: str) -> float:
         """Convert a price from one currency to the other
