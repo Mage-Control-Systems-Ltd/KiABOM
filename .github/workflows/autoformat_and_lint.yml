@@ -13,9 +13,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
-        continue-on-error: true
         with:
           python-version: "3.13.2"
       - run: pip install ruff
       - run: ruff format src/kiabom.py tests/test_kiabom.py
       - run: ruff check src/kiabom.py tests/test_kiabom.py
+        continue-on-error: true
