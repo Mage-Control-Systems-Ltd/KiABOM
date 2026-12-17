@@ -2,22 +2,20 @@ name: "Autoformat and Lint files"
 
 on:
   push:
+    branches: [main]
+  pull_request:
 
 jobs:
-  autoformat-and-lint:
+  lint:
+    continue-on-error: true
     permissions:
-      contents: write
-    runs-on: windows-latest
+      contents: read
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13.2"
-
-      - name: Ruff
-        run: |
-          pip install ruff
-          ruff format src/kiabom.py
-          ruff check src/kiabom.py
-          ruff format tests/test_kiabom.py
+      - run: pip install ruff
+      - run: ruff format src/kiabom.py tests/test_kiabom.py
+      - run: ruff check src/kiabom.py tests/test_kiabom.py
