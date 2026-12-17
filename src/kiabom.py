@@ -46,7 +46,8 @@ import kicad_netlist_reader
 from kicad_netlist_reader import comp, netlist
 from mouser import api, base
 import digikey
-from digikey.v4.productinformation import KeywordRequest
+from digikey import DigikeyClient
+from digikey.v4.productsearch import KeywordRequest
 from digikey.exceptions import DigikeyOauthException
 
 ###### KiABOM API Config ######
@@ -542,6 +543,9 @@ class MouserAPI(SupplierAPI):
     def search(self, mpn: str) -> list:
         mpn = mpn.strip()
 
+        if mpn == "":
+            return []
+
         # Search by Part-Number
         obj = api.MouserPartSearchRequest("partnumber")
         obj.part_search(mpn, option="None")
@@ -550,7 +554,7 @@ class MouserAPI(SupplierAPI):
         # Check for errors or print the returned results
         if res is None or res == {}:
             print(
-                f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error during request for MPN: {mpn}. Skipping...",
+                f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error during request for {self.name} MPN: {mpn}. Skipping...",
                 file=sys.stderr,
             )
             return []
@@ -558,7 +562,7 @@ class MouserAPI(SupplierAPI):
         errors = res.get("Errors")
         if errors:
             print(
-                f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error during request for MPN: {mpn}. {errors}",
+                f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error during request for {self.name} MPN: {mpn}. {errors}",
                 file=sys.stderr,
             )
             return []
@@ -669,34 +673,30 @@ class DigiKeyAPI(SupplierAPI):
             return "no client secret"
 
         if digikey_sandbox is None:
-            digikey_sandbox = "False"
+            digikey_sandbox = False
 
         os.makedirs(self.cache_path, exist_ok=True)
 
-        os.environ["DIGIKEY_CLIENT_ID"] = digikey_client_id
-        os.environ["DIGIKEY_CLIENT_SECRET"] = digikey_client_secret
-        os.environ["DIGIKEY_CLIENT_SANDBOX"] = str(digikey_sandbox)
-        os.environ["DIGIKEY_STORAGE_PATH"] = str(self.cache_path)
+        self.client = DigikeyClient(
+                digikey_client_id,
+                digikey_client_secret,
+                sandbox = bool(digikey_sandbox),
+                storage_path = self.cache_path,
+                locale_site = "uk",
+                locale_language = "en",
+                locale_currency = "usd",
+                )
 
         return "success"
 
-    def search(
-        self, mpn: str, site: str = "uk", language: str = "en", currency: str = "usd"
-    ) -> list[dict]:
+    def search( self, mpn: str) -> list[dict]:
         mpn = mpn.strip()
 
-        # x_digikey_locale_site: Two letter code for Digi-Key product website to search on. Different countries sites have different part restrictions, supported languages, and currencies. Acceptable values include: US, CA, JP, UK, DE, AT, BE, DK, FI, GR, IE, IT, LU, NL, NO, PT, ES, KR, HK, SG, CN, TW, AU, FR, IN, NZ, SE, MX, CH, IL, PL, SK, SI, LV, LT, EE, CZ, HU, BG, MY, ZA, RO, TH, PH.
-        # x_digikey_locale_language: Two letter code for language to search on. Langauge must be supported by the selected site. If searching on keyword, this language is used to find productes. Acceptable values include: en, ja, de, fr, ko, zhs, zht, it, es, he, nl, sv, pl, fi, da, no.
-        # x_digikey_locale_currency: Three letter code for Currency to return part pricing for. Currency must be supported by the selected site. Acceptable values include: USD, CAD, JPY, GBP, EUR, HKD, SGD, TWD, KRW, AUD, NZD, INR, DKK, NOK, SEK, ILS, CNY, PLN, CHF, CZK, HUF, RON, ZAR, MYR, THB, PHP.
-        # Search for parts
-        search_request = KeywordRequest(keywords=mpn, offset=0)
+        if mpn == "":
+            return []
+
         try:
-            res = digikey.keyword_search(
-                body=search_request,
-                x_digikey_locale_site=site,
-                x_digikey_locale_language=language,
-                x_digikey_locale_currency=currency,
-            )
+            res = self.client.keyword_search(KeywordRequest(keywords=mpn, offset=0))
         except DigikeyOauthException as e:
             print(e)
             print(
@@ -717,13 +717,13 @@ class DigiKeyAPI(SupplierAPI):
         status = res_dict.get("status", 1)
         if status == 0:
             print(
-                f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error during request for MPN: {mpn}. {res_dict}",
+                f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error during request for {self.name} MPN: {mpn}. {res_dict}",
                 file=sys.stderr,
             )
             return []
 
-        result_count = res_dict.get("products_count")
-        products = res_dict.get("products", [])
+        result_count = res_dict.get("ProductsCount")
+        products = res_dict.get("Products", [])
 
         if result_count is None or not products:
             if not QUIET:
@@ -748,12 +748,12 @@ class DigiKeyAPI(SupplierAPI):
         # Prefer the Order Code with Cut Tape package type
         # This could be specified as a config option
         for prod_var in product_variations:
-            id = prod_var.get("package_type", {}).get("id", {})
+            id = prod_var.get("PackageType", {}).get("Id", {})
             if id == 2:  # Cut Tape package type id
                 selected_product_variations = prod_var
                 break
 
-        return selected_product_variations.get("digi_key_product_number", "")
+        return selected_product_variations.get("DigiKeyProductNumber", "")
 
     def get_order_code_price_tiers(
         self, order_code: str, product_variations: list[dict]
@@ -770,21 +770,21 @@ class DigiKeyAPI(SupplierAPI):
         found_product = None
 
         for product in product_variations:
-            if product.get("digi_key_product_number") == order_code:
+            if product.get("DigiKeyProductNumber") == order_code:
                 found_product = product
                 break
 
         if not found_product:
             return {}
 
-        price_tiers = found_product.get("standard_pricing", [])
+        price_tiers = found_product.get("StandardPricing", [])
         if not price_tiers:
             return {}
 
         price_tiers_dict = {}
         for price_tier in price_tiers:
-            price_tiers_dict[int(price_tier["break_quantity"])] = float(
-                price_tier["unit_price"]
+            price_tiers_dict[int(price_tier["BreakQuantity"])] = float(
+                price_tier["UnitPrice"]
             )
 
         return price_tiers_dict
@@ -797,20 +797,20 @@ class DigiKeyAPI(SupplierAPI):
         parsed_parts = []
         for part in parts:
             parts_info = PartsInfo()
-            parts_info.datasheet = part.get("datasheet_url", "")
-            parts_info.description = part.get("description", {}).get(
-                "product_description", ""
+            parts_info.datasheet = part.get("DatasheetUrl", "")
+            parts_info.description = part.get("Description", {}).get(
+                "ProductDescription", ""
             )
-            parts_info.manufacturer = part.get("manufacturer", {}).get("name", "")
-            parts_info.mpn = part.get("manufacturer_product_number", "")
+            parts_info.manufacturer = part.get("Manufacturer", {}).get("Name", "")
+            parts_info.mpn = part.get("ManufacturerProductNumber", "")
             parts_info.order_code = self.get_order_code(
-                part.get("product_variations", [])
+                part.get("ProductVariations", [])
             )
-            parts_info.product_page = part.get("product_url", "")
-            parts_info.stock = part.get("quantity_available", "")
+            parts_info.product_page = part.get("ProductUrl", "")
+            parts_info.stock = part.get("QuantityAvailable", "")
             parts_info.supplier = self.name
             parts_info.price_tiers = self.get_order_code_price_tiers(
-                parts_info.order_code, part.get("product_variations", [])
+                parts_info.order_code, part.get("ProductVariations", [])
             )
             parts_info.currency_code = "USD"
             parsed_parts.append(parts_info)
