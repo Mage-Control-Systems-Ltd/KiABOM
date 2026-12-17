@@ -371,6 +371,7 @@ def test_write_to_file():
     if not DISABLE_API:
         alternative_parts = PartsSearch("DigiKey", net_obj.grouped, ["Generic"], config, 0)
         with open(cache_file, 'wb') as f:
+            alternative_parts.supplier.client = None # Throws error when pickled: TypeError: cannot pickle '_thread.lock' object 
             pickle.dump(alternative_parts, f, protocol=pickle.HIGHEST_PROTOCOL)
     else:
         with open(cache_file, "rb") as f:
@@ -428,6 +429,7 @@ def test_contents():
     if not DISABLE_API:
         alternative_parts = PartsSearch("DigiKey", net_obj.grouped, ["Generic"], config, 0)
         with open(cache_file, 'wb') as f:
+            alternative_parts.supplier.client = None # Throws error when pickled: TypeError: cannot pickle '_thread.lock' object 
             pickle.dump(alternative_parts, f, protocol=pickle.HIGHEST_PROTOCOL)
     else:
         with open(cache_file, "rb") as f:
@@ -453,6 +455,11 @@ def test_contents():
         open("tests/test-project1-expected.csv", encoding="utf8").read().replace('"', "")
     )
     assert actual_contents == expected_contents
+
+    #INFO: To update the test data comment out the os.remove() lines
+    # and rename the files test-project1-expected
+    # The 'assert actual_ws_lst == expected_ws_lst' assertion below
+    # shows in a nice way what's changed between test data
     os.remove("test-project1.csv")
 
     f = open_output_file("test-project1.html")
@@ -506,6 +513,7 @@ def test_contents_nodnp():
     if not DISABLE_API:
         alternative_parts = PartsSearch("DigiKey", net_obj.grouped, ["", "Generic"], config, 0)
         with open(cache_file, 'wb') as f:
+            alternative_parts.supplier.client = None # Throws error when pickled: TypeError: cannot pickle '_thread.lock' object 
             pickle.dump(alternative_parts, f, protocol=pickle.HIGHEST_PROTOCOL)
     else:
         with open(cache_file, "rb") as f:
