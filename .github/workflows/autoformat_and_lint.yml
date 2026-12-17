@@ -13,15 +13,10 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13.2"
-          cache: "pip"
-
-      - name: Pip
-        run: |
-          python3 -m pip install --upgrade pip
 
       - name: Ruff
         run: |
-          pip3 install ruff
+          pip install ruff
           ruff format src/kiabom.py
           ruff check src/kiabom.py
           ruff format tests/test_kiabom.py
