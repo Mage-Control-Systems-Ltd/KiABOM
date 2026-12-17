@@ -316,6 +316,19 @@ def test_get_cheapest_part():
     cheapest_part = supplier.get_cheapest_part("MPN", no_price_parts)
     assert cheapest_part.mpn == "MPN1"
 
+def test_mouser_skips_non_json_response_and_continues(capsys):
+    supplier = MouserAPI({}, -1)
+    valid_part = {"MouserPartNumber": "123"}
+    with patch("src.kiabom.api.MouserPartSearchRequest") as request:
+        request.return_value.get_response.side_effect = [
+            "<html>Service unavailable</html>",
+            {"SearchResults": {"NumberOfResult": 1, "Parts": [valid_part]}},
+        ]
+        assert supplier.search("bad-part") == []
+        assert supplier.search("good-part") == [valid_part]
+    assert "bad-part" in capsys.readouterr().err
+
+
 @pytest.mark.skipif(DISABLE_API is not None,reason="API keys required")
 def test_class_mouserapi():
     config = read_config()

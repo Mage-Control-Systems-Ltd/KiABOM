@@ -548,7 +548,7 @@ class MouserAPI(SupplierAPI):
         res = obj.get_response()
 
         # Check for errors or print the returned results
-        if res is None or res == {}:
+        if not isinstance(res, dict) or not res:
             print(
                 f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error during request for MPN: {mpn}. Skipping...",
                 file=sys.stderr,
@@ -563,14 +563,7 @@ class MouserAPI(SupplierAPI):
             )
             return []
 
-        try:
-            search_results = res.get("SearchResults", {})
-        except AttributeError:
-            print(
-                f"{colorama.Fore.RED}ERROR:{colorama.Style.RESET_ALL} Error with API response: {res}\n\nEnsure supplier website is live...",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+        search_results = res.get("SearchResults", {})
 
         parts = search_results.get("Parts", [])
         if search_results.get("NumberOfResult", 0) == 0 or not parts:
